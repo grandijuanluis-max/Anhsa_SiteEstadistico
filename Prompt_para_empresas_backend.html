@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Master Prompt - Backend BI</title>
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            line-height: 1.5;
+            color: #1a202c;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem;
+            background-color: #f7fafc;
+        }
+
+        .paper {
+            background: white;
+            padding: 3rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+            border: 1px solid #e2e8f0;
+        }
+
+        .header {
+            border-bottom: 4px solid #4a5568;
+            margin-bottom: 2rem;
+            padding-bottom: 1rem;
+        }
+
+        h1 {
+            color: #2d3748;
+            font-size: 2.25rem;
+            text-transform: uppercase;
+            letter-spacing: -0.025em;
+            margin: 0;
+        }
+
+        .subtitle {
+            color: #718096;
+            font-size: 1.125rem;
+            margin-top: 0.5rem;
+        }
+
+        h2 {
+            color: #2b6cb0;
+            font-size: 1.5rem;
+            margin-top: 2rem;
+            border-bottom: 1px solid #edf2f7;
+            padding-bottom: 0.5rem;
+        }
+
+        h3 {
+            color: #2d3748;
+            font-size: 1.25rem;
+            margin-top: 1.5rem;
+        }
+
+        code {
+            background: #edf2f7;
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.9em;
+        }
+
+        .prompt-box {
+            background: #2d3748;
+            color: #ebf8ff;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin: 2rem 0;
+            border-left: 6px solid #4299e1;
+            font-style: italic;
+        }
+
+        ul {
+            padding-left: 1.5rem;
+        }
+
+        li {
+            margin-bottom: 0.5rem;
+        }
+
+        .footer {
+            margin-top: 4rem;
+            text-align: center;
+            font-size: 0.875rem;
+            color: #a0aec0;
+            border-top: 1px solid #e2e8f0;
+            padding-top: 2rem;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="paper">
+        <div class="header">
+            <h1>Master Prompt: Replicación de Backend BI</h1>
+            <p class="subtitle">Especificación Técnica Integral para Motores Analíticos</p>
+        </div>
+
+        <p>Este documento contiene las instrucciones precisas para replicar la arquitectura y lógica del backend de
+            ANHSA en cualquier proyecto de inteligencia de negocios.</p>
+
+        <h2>1. Estructura y Tecnologías</h2>
+        <p>El núcleo debe construirse sobre <code>FastAPI</code> para garantizar asincronía y <code>Pandas</code> para
+            el manejo vectorizado de datos.</p>
+        <ul>
+            <li><strong>Modularización:</strong> Separar en <code>Loader</code> (Carga de datos), <code>Services</code>
+                (Operaciones matemáticas) y <code>API</code> (Rutas).</li>
+            <li><strong>Persistencia:</strong> In-memory DataFrames para tiempos de respuesta menores a 50ms.</li>
+        </ul>
+
+        <h2>2. Lógica de Ingesta y Limpieza</h2>
+        <p>El sistema debe ser capaz de procesar archivos <code>CSV</code> con codificación <code>latin-1</code> y
+            separadores punto y coma.</p>
+        <ul>
+            <li>Conversión automática de tipos de datos comerciales.</li>
+            <li>Soporte para recarga en caliente de archivos sin caída del servicio.</li>
+            <li>Limpieza de strings y normalización de cabeceras.</li>
+        </ul>
+
+        <h2>3. Definición de Endpoints Críticos</h2>
+        <p>Cada endpoint debe aceptar un payload JSON con filtros dinámicos:</p>
+        <ul>
+            <li><code>summary</code>: Cálculo de KPIs (Venta neta, Unidades, Tickets).</li>
+            <li><code>ranking</code>: Agregación por cualquier dimensión seleccionable.</li>
+            <li><code>series</code>: Segmentación temporal por Año y Mes.</li>
+            <li><code>system/filters</code>: Servicio de descubrimiento de dimensiones disponibles.</li>
+        </ul>
+
+        <div class="prompt-box">
+            <strong>Instrucción de Replicación:</strong> "Actúa como un Senior Backend Engineer. Utilizando FastAPI y
+            Pandas, construye un motor analítico que cargue un dataset transaccional en memoria al inicio, permita
+            filtrar por múltiples dimensiones de forma dinámica, y exponga una API RESTful documentada para un dashboard
+            de alto nivel."
+        </div>
+
+        <h2>4. Agente Inteligente y Sincronización</h2>
+        <p>El diseño debe incluir un buscador <code>fuzzy</code> para consultas rápidas de clientes o artículos, y un
+            endpoint de <code>refresh</code> que invalide el caché y re-cargue las fuentes de datos físicas.</p>
+
+        <div class="footer">
+            Generado para: Prompt para empresas backend<br>
+            © 2026 ANHSA Modulo Estadistico. Documentación Técnica Replicable.
+        </div>
+    </div>
+</body>
+
+</html>

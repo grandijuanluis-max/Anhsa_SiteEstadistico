@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backend ANHSA - Documentación Técnica</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 40px;
+            background-color: #f4f7f9;
+        }
+
+        .container {
+            background-color: #fff;
+            padding: 50px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            border-top: 10px solid #2c3e50;
+        }
+
+        h1 {
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+            text-align: center;
+            font-size: 2.5em;
+        }
+
+        h2 {
+            color: #2980b9;
+            margin-top: 30px;
+            border-left: 5px solid #2980b9;
+            padding-left: 15px;
+        }
+
+        h3 {
+            color: #16a085;
+            margin-top: 20px;
+        }
+
+        p {
+            margin-bottom: 15px;
+            text-align: justify;
+        }
+
+        ul {
+            margin-bottom: 15px;
+        }
+
+        li {
+            margin-bottom: 8px;
+        }
+
+        hr {
+            border: 0;
+            height: 1px;
+            background: #ddd;
+            margin: 40px 0;
+        }
+
+        .footer {
+            margin-top: 50px;
+            font-size: 0.9em;
+            color: #7f8c8d;
+            text-align: center;
+            font-style: italic;
+        }
+
+        .highlight {
+            background-color: #fbefcc;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Evolución Técnica del Backend: ANHSA BI</h1>
+
+        <p>Este documento detalla el proceso de ingeniería y las decisiones arquitectónicas tomadas para la construcción
+            del backend del portal de inteligencia de negocios de <strong>ANHSA</strong>. Describe desde la visión
+            inicial hasta las capacidades analíticas avanzadas implementadas.</p>
+
+        <hr>
+
+        <h2>1. Concepción y Arquitectura del Motor Analítico</h2>
+        <p>El requerimiento original para el backend de ANHSA se centró en la creación de un <span
+                class="highlight">Motor Analítico de Alto Rendimiento</span> capaz de procesar volúmenes significativos
+            de datos transaccionales. Se optó por una arquitectura basada en <strong>FastAPI</strong>, seleccionada por
+            su asincronía nativa y validación de datos avanzada.</p>
+
+        <h3>Pilares del Pedido Inicial:</h3>
+        <ul>
+            <li><strong>Estructura Modular:</strong> Separación clara entre la capa de API, la lógica de negocio y la
+                persistencia de datos.</li>
+            <li><strong>Consumo de Datos Planos:</strong> Priorización de la velocidad de lectura desde archivos de
+                datos empresariales de gran escala.</li>
+            <li><strong>Interoperabilidad:</strong> Implementación de políticas CORS para una comunicación fluida con el
+                frontend.</li>
+        </ul>
+
+        <h2>2. Origen y Transformación de Datos</h2>
+        <p>Uno de los desafíos técnicos más relevantes fue la consolidación de fuentes de datos heterogéneas,
+            transformando registros crudos en activos de información.</p>
+
+        <h3>Gestión de Orígenes:</h3>
+        <ul>
+            <li><strong>Procesamiento de Archivos Voluminosos:</strong> Lógica de carga optimizada para archivos CSV
+                masivos (como <em>informe_para_prov_sin_marca.csv</em>), utilizando procesamiento vectorizado.</li>
+            <li><strong>Consolidación de Hojas de Cálculo:</strong> Conversión automatizada de archivos de origen Apple
+                Numbers hacia estructuras JSON optimizadas para la web.</li>
+            <li><strong>Normalización en Tiempo Real:</strong> Limpieza automatizada de campos críticos como fechas,
+                montos netos y unidades vendidas.</li>
+        </ul>
+
+        <h2>3. Funcionalidades Analíticas Solicitadas</h2>
+        <p>A medida que el proyecto evolucionó, el backend integró capacidades que transformaron la simple lectura de
+            datos en una herramienta de consulta inteligente.</p>
+
+        <h3>Hitos de Implementación:</h3>
+        <ul>
+            <li><strong>Sistema de Filtrado Dinámico:</strong> Generación de dimensiones únicas (Vendedores, Provincias,
+                Rubros) para navegación multi-variable.</li>
+            <li><strong>Agente de Consultas Inteligente:</strong> Componente que permite interrogar a la base de datos
+                mediante texto o voz, procesando lenguaje natural para extraer estadísticas.</li>
+            <li><strong>Motor de Rankings:</strong> Endpoints especializados para identificar tendencias y líderes en
+                ventas y artículos.</li>
+            <li><strong>Sincronización en Caliente:</strong> Funcionalidad de recarga de datos sin interrupción del
+                servicio.</li>
+        </ul>
+
+        <h2>4. Seguridad y Robustez</h2>
+        <p>El backend fue configurado para operar con un enfoque en la observabilidad y salud del sistema mediante
+            monitoreo de carga y estandarización de respuestas profesionales para exportaciones a Excel y PDF.</p>
+
+        <hr>
+
+        <div class="footer">
+            Documento preparado exclusivamente para la gestión técnica de ANHSA.<br>
+            Generado por el módulo de documentación inteligente de Antigravity.
+        </div>
+    </div>
+</body>
+
+</html>
