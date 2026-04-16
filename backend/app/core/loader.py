@@ -31,15 +31,17 @@ class DataLoader:
         for attr in ['df_sales', 'df_purchases']:
             df = getattr(self, attr)
             if not df.empty:
-                # Replace infinity aggressively
-                df = df.replace([np.inf, -np.inf], 0.0)
+                # Replace infinity aggressively (inplace to save memory)
+                df.replace([np.inf, -np.inf], 0.0, inplace=True)
                 
                 # Targeted fillna
                 numeric_cols = df.select_dtypes(include=[np.number]).columns
-                df[numeric_cols] = df[numeric_cols].fillna(0.0)
+                if len(numeric_cols) > 0:
+                    df[numeric_cols] = df[numeric_cols].fillna(0.0)
                 
                 object_cols = df.select_dtypes(include=['object']).columns
-                df[object_cols] = df[object_cols].fillna("N/A")
+                if len(object_cols) > 0:
+                    df[object_cols] = df[object_cols].fillna("N/A")
                 setattr(self, attr, df)
 
         print(f"✅ Data Ready: {len(self.df_sales)} Sales Rows, {len(self.df_purchases)} Purchase Rows")
@@ -128,7 +130,7 @@ class DataLoader:
                 df['mes'] = df['fecha'].dt.month
             
             self.df_sales = df
-            self.df_purchases = df.copy()
+            self.df_purchases = df # Avoid .copy() to save 50% RAM on free tier
             
             print(f"✅ Production Load Success: {len(df)} rows")
         except Exception as e:
