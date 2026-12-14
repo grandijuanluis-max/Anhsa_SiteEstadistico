@@ -1,7 +1,0 @@
-fecha,venta_id,cliente_id,nombre_cliente,producto_id,descripcion_prod,vendedor_id,canal_id,cantidad,monto_neto,costo_total,margen_bruto,rubro
-2024-05-01,V001,C101,Juan Perez,P201,Vino Malbec Gran Reserva,V1,Retail,2,15000,9000,6000,Vinos
-2024-05-02,V002,C102,Maria Garcia,P301,Cerveza Artesanal IPA,V2,Web,12,8500,5100,3400,Cervezas
-2024-05-03,V003,C101,Juan Perez,P202,Vino Cabernet Sauvignon,V1,Retail,1,7200,4320,2880,Vinos
-2024-05-04,V004,C103,Distribuidora Sur,P401,Whisky Single Malt,V3,Mayorista,5,45000,31500,13500,Espirituosas
-2024-05-05,V005,C102,Maria Garcia,P201,Vino Malbec Gran Reserva,V1,Web,3,22500,13500,9000,Vinos
-2023-05-01,H001,C101,Juan Perez,P201,Vino Malbec Gran Reserva,V1,Retail,1,60000,40000,20000,Vinos
