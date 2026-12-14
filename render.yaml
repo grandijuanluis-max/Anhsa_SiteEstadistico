@@ -1,0 +1,60 @@
+services:
+  - type: worker
+    name: anhsa-bot
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: AUTO_FTP_SYNC
+        value: "true"
+      - key: FTP_HOST
+        value: ftpclientes.neuralsoft.com
+      - key: FTP_PORT
+        value: "21"
+      - key: FTP_REMOTE_DIR
+        value: /Chatbot
+      - key: FTP_DBI_NAME
+        value: COMPRAS_ESTADO
+      - key: FTP_SYNC_HOUR
+        value: "6"
+      - key: FTP_SYNC_EVERY_HOURS
+        value: "4"
+      - key: GOOGLE_CALENDAR_TIMEZONE
+        value: America/Argentina/Buenos_Aires
+      - key: GOOGLE_CALENDAR_CACHE_MIN
+        value: "15"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ADMIN_TELEGRAM_IDS
+        sync: false
+      - key: ADMIN_GROUP_ID
+        sync: false
+      - key: ALLOWED_TELEGRAM_IDS
+        sync: false
+      - key: FTP_USER
+        sync: false
+      - key: FTP_PASSWORD
+        sync: false
+      - key: GOOGLE_CALENDAR_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+      - key: PROVEEDORES_SIN_TURNO
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM_NAME
+        value: "ANHSA — Asistente de Compras"
+      - key: COMMENTS_EMAIL_TO
+        sync: false
+      - key: ALERTS_EMAIL_TO
+        sync: false
