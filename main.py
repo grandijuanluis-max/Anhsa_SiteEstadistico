@@ -24,9 +24,9 @@ from telegram.ext import (
 )
 
 from config import (
-    ROOT, TOKEN, ADMIN_IDS, ADMIN_GRP, DBI_PATH, AUTO_FTP,
-    ALLOWED_IDS, TIMEZONE, FTP_SYNC_HOUR, FTP_SYNC_EVERY_HOURS,
-    usuario_autorizado,
+    ROOT, TOKEN, ADMIN_IDS, ADMIN_GRP, APPROVER_IDS, DBI_PATH, AUTO_FTP,
+    ALLOWED_IDS, REQUIRE_APPROVAL, TIMEZONE, FTP_SYNC_HOUR, FTP_SYNC_EVERY_HOURS,
+    usuario_autorizado, es_aprobador, destinatarios_aprobacion,
 )
 from compras_reader import (
     cargar_compras, buscar_por_producto, buscar_por_proveedor,
@@ -36,6 +36,8 @@ from storage import (
     guardar_comentario, registrar_alerta_sin_oc,
     listar_alertas, listar_comentarios, marcar_oc_emitida,
     marcar_comentario_atendido,
+    es_usuario_aprobado, obtener_usuario, registrar_solicitud_acceso,
+    aprobar_usuario, rechazar_usuario, revocar_usuario, listar_usuarios,
 )
 from ftp_sync import sincronizar_dbi_desde_ftp
 from calendar_turnos import linea_turno_proveedor, _creds_disponibles
@@ -112,11 +114,77 @@ def nombre_usuario(update: Update) -> str:
     return u.full_name or u.username or str(u.id)
 
 
-async def _denegar_si_corresponde(update: Update) -> bool:
-    """True si hay que cortar el handler (usuario no autorizado)."""
+def _tiene_acceso(user_id: int) -> bool:
+    return usuario_autorizado(user_id) or es_usuario_aprobado(user_id)
+
+
+async def _notificar_solicitud_acceso(ctx: ContextTypes.DEFAULT_TYPE, reg: dict):
+    """Envía al Jefe de Vendedores (o Admins si no se cargó) los botones Aprobar / Rechazar."""
+    destinos = destinatarios_aprobacion()
+    if not destinos:
+        logger.warning(
+            "Solicitud de acceso de %s (%s) pero APPROVER_TELEGRAM_IDS y ADMIN_TELEGRAM_IDS están vacíos.",
+            reg.get("nombre"), reg.get("user_id"),
+        )
+        return
+
+    uid = reg["user_id"]
+    uname = f"@{reg['username']}" if reg.get("username") else "sin @usuario"
+    texto = (
+        f"🔔 <b>SOLICITUD DE ACCESO — ANHSA BOT</b>\n"
+        f"{'─' * 35}\n"
+        f"👤 Nombre: <b>{esc(reg.get('nombre', str(uid)))}</b>\n"
+        f"🔖 Usuario: {esc(uname)}\n"
+        f"🆔 ID: <code>{uid}</code>\n\n"
+        f"¿Autorizás a esta persona a consultar stock y OCs?"
+    )
+    teclado = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Aprobar",  callback_data=f"acceso_aprobar|{uid}"),
+        InlineKeyboardButton("❌ Rechazar", callback_data=f"acceso_rechazar|{uid}"),
+    ]])
+
+    for target_id in destinos:
+        try:
+            await ctx.bot.send_message(
+                chat_id=target_id,
+                text=texto,
+                reply_markup=teclado,
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            logger.warning("No se pudo enviar solicitud de acceso a %s: %s", target_id, e)
+
+
+async def _denegar_si_corresponde(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> bool:
+    """True si hay que cortar el handler (usuario no autorizado). Si REQUIRE_APPROVAL, solicita aprobación."""
     user = update.effective_user
-    if user and usuario_autorizado(user.id):
+    if user and _tiene_acceso(user.id):
         return False
+
+    if REQUIRE_APPROVAL and user:
+        nombre = user.full_name or user.username or str(user.id)
+        reg, notificar = registrar_solicitud_acceso(user.id, nombre, user.username or "")
+        if notificar:
+            await _notificar_solicitud_acceso(ctx, reg)
+            msg_html = (
+                "⏳ <b>Solicitud de acceso enviada.</b>\n\n"
+                "El Jefe de Vendedores recibió tu pedido. "
+                "Apenas te apruebe, te aviso acá automáticamente."
+            )
+            msg_alert = "Solicitud enviada al Jefe de Vendedores. Te avisamos apenas te apruebe."
+        else:
+            msg_html = (
+                "⏳ Tu solicitud de acceso sigue <b>pendiente de aprobación</b> del Jefe de Vendedores.\n"
+                "Apenas la apruebe, te aviso acá automáticamente."
+            )
+            msg_alert = "Tu solicitud sigue pendiente de aprobación."
+
+        if update.callback_query:
+            await update.callback_query.answer(msg_alert, show_alert=True)
+        elif update.effective_message:
+            await update.effective_message.reply_text(msg_html, parse_mode="HTML")
+        return True
+
     msg = "Este bot es de uso interno ANHSA. No tenés acceso."
     if update.callback_query:
         await update.callback_query.answer(msg, show_alert=True)
@@ -275,7 +343,7 @@ def formatear_proveedor(items: list[dict], nombre_proveedor: str) -> str:
 
 # ── Handlers ─────────────────────────────────────────────────────────────────
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    if await _denegar_si_corresponde(update):
+    if await _denegar_si_corresponde(update, ctx):
         return ConversationHandler.END
     nombre = nombre_usuario(update)
     get_compras()
@@ -289,7 +357,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
 
 
 async def cmd_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    if await _denegar_si_corresponde(update):
+    if await _denegar_si_corresponde(update, ctx):
         return ConversationHandler.END
     await update.message.reply_text(
         "¿Qué querés consultar?",
@@ -343,7 +411,18 @@ async def cmd_estado(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     comm_dest = ", ".join(smtp["comments_to"]) if smtp["comments_to"] else "⚠️ Sin configurar (COMMENTS_EMAIL_TO)"
     alert_dest = ", ".join(smtp["alerts_to"]) if smtp["alerts_to"] else "Solo Telegram (ALERTS_EMAIL_TO vacío)"
     cal_txt = "✅ Credenciales cargadas" if _creds_disponibles() else "⚠️ Sin credenciales"
-    allow_txt = f"{len(ALLOWED_IDS)} vendedor(es)" if ALLOWED_IDS else "⚠️ Abierto (ALLOWED_TELEGRAM_IDS vacío)"
+    aprobados = listar_usuarios("aprobado")
+    pendientes = listar_usuarios("pendiente")
+    if REQUIRE_APPROVAL:
+        acceso_txt = (
+            f"🔐 Aprobación 1-clic ACTIVA "
+            f"(Jefes aprobadores: {len(APPROVER_IDS) or len(ADMIN_IDS)}, "
+            f"aprobados: {len(aprobados)}, pendientes: {len(pendientes)})"
+        )
+    elif ALLOWED_IDS:
+        acceso_txt = f"🔐 Lista fija ({len(ALLOWED_IDS)} vendedor/es)"
+    else:
+        acceso_txt = "⚠️ Abierto (sin aprobación ni lista blanca)"
 
     texto = (
         f"🩺 <b>Estado de ANHSA Bot</b>\n"
@@ -355,9 +434,164 @@ async def cmd_estado(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"📧 SMTP: {smtp_txt}\n"
         f"   • Mails comentarios: {esc(comm_dest)}\n"
         f"   • Mails alertas: {esc(alert_dest)}\n"
-        f"👥 Admins: {len(ADMIN_IDS)} | Lista blanca: {allow_txt}"
+        f"👥 Admins: {len(ADMIN_IDS)} | {acceso_txt}"
     )
     await update.message.reply_text(texto, parse_mode="HTML")
+
+
+# ── Gestión de acceso de vendedores (Jefe de Vendedores / Admins) ────────────
+async def cmd_pendientes(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Muestra solicitudes de acceso pendientes con botones Aprobar / Rechazar."""
+    if not es_aprobador(update.effective_user.id):
+        await update.message.reply_text("⛔ Solo el Jefe de Vendedores o Administración puede aprobar accesos.")
+        return
+
+    pendientes = listar_usuarios("pendiente")
+    if not pendientes:
+        await update.message.reply_text("✅ No hay solicitudes de acceso pendientes.")
+        return
+
+    await update.message.reply_text(
+        f"🔔 Hay <b>{len(pendientes)}</b> solicitud(es) pendiente(s):",
+        parse_mode="HTML",
+    )
+    for u in pendientes[:15]:
+        uid = u["user_id"]
+        uname = f"@{u['username']}" if u.get("username") else "sin @usuario"
+        texto = (
+            f"👤 <b>{esc(u.get('nombre', str(uid)))}</b> ({esc(uname)})\n"
+            f"🆔 <code>{uid}</code>"
+        )
+        teclado = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Aprobar",  callback_data=f"acceso_aprobar|{uid}"),
+            InlineKeyboardButton("❌ Rechazar", callback_data=f"acceso_rechazar|{uid}"),
+        ]])
+        await update.message.reply_text(texto, reply_markup=teclado, parse_mode="HTML")
+
+
+async def cmd_vendedores(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Lista vendedores aprobados y permite revocar acceso en 1 clic."""
+    if not es_aprobador(update.effective_user.id):
+        await update.message.reply_text("⛔ Solo el Jefe de Vendedores o Administración puede ver esto.")
+        return
+
+    aprobados = listar_usuarios("aprobado")
+    pendientes = listar_usuarios("pendiente")
+    if not aprobados and not pendientes:
+        await update.message.reply_text(
+            "📋 Todavía no hay vendedores aprobados por solicitud.\n"
+            "Cuando un vendedor toque /start en el bot, te va a llegar el pedido para aprobarlo en 1 clic."
+        )
+        return
+
+    lineas = [f"👥 <b>Vendedores habilitados ({len(aprobados)})</b>", "─" * 35]
+    botones = []
+    for u in aprobados[:25]:
+        uid = u["user_id"]
+        nom = u.get("nombre", str(uid))
+        uname = f" (@{u['username']})" if u.get("username") else ""
+        lineas.append(f"✅ <b>{esc(nom)}</b>{esc(uname)} — <code>{uid}</code>")
+        botones.append([InlineKeyboardButton(f"🚫 Revocar: {nom[:30]}", callback_data=f"acceso_revocar|{uid}")])
+
+    if pendientes:
+        lineas.append(f"\n⏳ <b>{len(pendientes)} pendiente(s)</b> — usá /pendientes para aprobar.")
+
+    if aprobados:
+        ids_csv = ",".join(str(u["user_id"]) for u in aprobados)
+        lineas.append(f"\n<i>Respaldo para Render (ALLOWED_TELEGRAM_IDS):</i>\n<code>{ids_csv}</code>")
+
+    await update.message.reply_text(
+        "\n".join(lineas),
+        reply_markup=InlineKeyboardMarkup(botones) if botones else None,
+        parse_mode="HTML",
+    )
+
+
+async def callback_gestion_acceso(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Maneja los botones 1-clic: Aprobar / Rechazar / Revocar."""
+    query = update.callback_query
+    user = update.effective_user
+    if not user or not es_aprobador(user.id):
+        await query.answer("⛔ Solo el Jefe de Vendedores puede aprobar o revocar accesos.", show_alert=True)
+        return
+
+    await query.answer()
+    accion, uid_str = query.data.split("|", 1)
+    try:
+        target_uid = int(uid_str)
+    except ValueError:
+        return
+
+    jefe_nombre = user.full_name or user.username or str(user.id)
+    prev = obtener_usuario(target_uid) or {"user_id": target_uid, "nombre": str(target_uid), "username": ""}
+    nom = prev.get("nombre") or str(target_uid)
+    uname = f" (@{prev['username']})" if prev.get("username") else ""
+
+    if accion == "acceso_aprobar":
+        aprobar_usuario(target_uid, aprobado_por=jefe_nombre)
+        await query.edit_message_text(
+            f"✅ <b>ACCESO APROBADO</b>\n"
+            f"👤 {esc(nom)}{esc(uname)}\n"
+            f"🆔 <code>{target_uid}</code>\n"
+            f"✔️ Aprobado por: {esc(jefe_nombre)}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🚫 Revocar acceso", callback_data=f"acceso_revocar|{target_uid}")
+            ]]),
+            parse_mode="HTML",
+        )
+        try:
+            await ctx.bot.send_message(
+                chat_id=target_uid,
+                text=(
+                    "✅ <b>¡Tu acceso fue aprobado!</b>\n\n"
+                    "Ya podés consultar stock, órdenes de compra y turnos de descarga.\n"
+                    "¿Qué querés consultar?"
+                ),
+                reply_markup=teclado_menu_principal(),
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            logger.warning("No se pudo avisar al vendedor aprobado %s: %s", target_uid, e)
+
+    elif accion == "acceso_rechazar":
+        rechazar_usuario(target_uid, rechazado_por=jefe_nombre)
+        await query.edit_message_text(
+            f"❌ <b>SOLICITUD RECHAZADA</b>\n"
+            f"👤 {esc(nom)}{esc(uname)}\n"
+            f"🆔 <code>{target_uid}</code>\n"
+            f"✖️ Rechazado por: {esc(jefe_nombre)}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ Aprobar igual", callback_data=f"acceso_aprobar|{target_uid}")
+            ]]),
+            parse_mode="HTML",
+        )
+        try:
+            await ctx.bot.send_message(
+                chat_id=target_uid,
+                text="⛔ Tu solicitud de acceso al asistente ANHSA no fue aprobada. Si creés que es un error, hablá con el Jefe de Vendedores.",
+            )
+        except Exception as e:
+            logger.warning("No se pudo avisar al vendedor rechazado %s: %s", target_uid, e)
+
+    elif accion == "acceso_revocar":
+        revocar_usuario(target_uid, revocado_por=jefe_nombre)
+        await query.edit_message_text(
+            f"🚫 <b>ACCESO REVOCADO</b>\n"
+            f"👤 {esc(nom)}{esc(uname)}\n"
+            f"🆔 <code>{target_uid}</code>\n"
+            f"✖️ Revocado por: {esc(jefe_nombre)}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ Volver a aprobar", callback_data=f"acceso_aprobar|{target_uid}")
+            ]]),
+            parse_mode="HTML",
+        )
+        try:
+            await ctx.bot.send_message(
+                chat_id=target_uid,
+                text="🚫 Tu acceso al asistente de compras ANHSA fue deshabilitado.",
+            )
+        except Exception as e:
+            logger.warning("No se pudo avisar al vendedor revocado %s: %s", target_uid, e)
 
 
 async def cmd_test_mail(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -474,7 +708,7 @@ async def cmd_comentarios(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 # ── Callback buttons ──────────────────────────────────────────────────────────
 async def callback_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    if await _denegar_si_corresponde(update):
+    if await _denegar_si_corresponde(update, ctx):
         return ConversationHandler.END
     query = update.callback_query
     await query.answer()
@@ -631,7 +865,7 @@ async def callback_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
 
 # ── Recepción de texto libre ──────────────────────────────────────────────────
 async def texto_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    if await _denegar_si_corresponde(update):
+    if await _denegar_si_corresponde(update, ctx):
         return ConversationHandler.END
     texto     = update.message.text.strip()
     esperando = ctx.user_data.get("esperando", "")
@@ -752,7 +986,7 @@ async def texto_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
 
 async def callback_elegir_producto(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """Usuario elige un producto de la lista de resultados."""
-    if await _denegar_si_corresponde(update):
+    if await _denegar_si_corresponde(update, ctx):
         return ConversationHandler.END
     query = update.callback_query
     await query.answer()
@@ -886,6 +1120,8 @@ async def post_init(app):
     await app.bot.set_my_commands([
         BotCommand("start",       "Iniciar el asistente"),
         BotCommand("menu",        "Volver al menú principal"),
+        BotCommand("pendientes",  "Solicitudes de acceso pendientes (jefe)"),
+        BotCommand("vendedores",  "Ver/revocar vendedores habilitados (jefe)"),
         BotCommand("actualizar",  "Recargar datos del DBI (admin)"),
         BotCommand("alertas",     "Ver alertas sin OC (admin)"),
         BotCommand("comentarios", "Ver comentarios pendientes (admin)"),
@@ -964,10 +1200,19 @@ def main():
     _iniciar_healthcheck_si_hay_puerto()
 
     logger.info("Iniciando ANHSA Bot...")
-    if not ALLOWED_IDS:
+    if REQUIRE_APPROVAL:
+        if not APPROVER_IDS and not ADMIN_IDS:
+            logger.warning(
+                "REQUIRE_APPROVAL=true pero APPROVER_TELEGRAM_IDS y ADMIN_TELEGRAM_IDS están vacíos."
+            )
+        else:
+            logger.info(
+                "Aprobación 1-clic activa. Aprobadores: %s",
+                destinatarios_aprobacion(),
+            )
+    elif not ALLOWED_IDS:
         logger.warning(
-            "ALLOWED_TELEGRAM_IDS vacío: cualquier usuario de Telegram puede consultar. "
-            "Completalo antes de dar el bot al cliente."
+            "ALLOWED_TELEGRAM_IDS vacío y REQUIRE_APPROVAL=false: cualquier usuario puede consultar."
         )
     if not ADMIN_IDS:
         logger.warning("ADMIN_TELEGRAM_IDS vacío: las alertas no se van a entregar.")
@@ -991,6 +1236,8 @@ def main():
         entry_points=[
             CommandHandler("start", cmd_start),
             CommandHandler("menu",  cmd_menu),
+            CallbackQueryHandler(callback_elegir_producto, pattern="^elegir_prod"),
+            CallbackQueryHandler(callback_handler),
         ],
         states={
             MENU_PRINCIPAL: [
@@ -1013,7 +1260,11 @@ def main():
         allow_reentry=True,
     )
 
+    # Botones 1-clic de aprobación/rechazo/revocación SIEMPRE activos fuera del ConversationHandler
+    app.add_handler(CallbackQueryHandler(callback_gestion_acceso, pattern=r"^acceso_(aprobar|rechazar|revocar)\|"))
     app.add_handler(conv)
+    app.add_handler(CommandHandler("pendientes",  cmd_pendientes))
+    app.add_handler(CommandHandler("vendedores",  cmd_vendedores))
     app.add_handler(CommandHandler("actualizar",  cmd_actualizar))
     app.add_handler(CommandHandler("alertas",     cmd_alertas))
     app.add_handler(CommandHandler("comentarios", cmd_comentarios))

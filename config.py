@@ -79,7 +79,9 @@ def env_path(key: str, default: Path) -> Path:
 TOKEN = env_str("TELEGRAM_BOT_TOKEN")
 ADMIN_IDS = env_ids("ADMIN_TELEGRAM_IDS")
 ADMIN_GRP = env_str("ADMIN_GROUP_ID")
+APPROVER_IDS = env_ids("APPROVER_TELEGRAM_IDS")
 ALLOWED_IDS = env_ids("ALLOWED_TELEGRAM_IDS")
+REQUIRE_APPROVAL = env_bool("REQUIRE_APPROVAL", True)
 DBI_PATH = env_path("DBI_PATH", ROOT / "COMPRAS_ESTADO.DBI")
 AUTO_FTP = env_bool("AUTO_FTP_SYNC", True)
 TIMEZONE = env_str("GOOGLE_CALENDAR_TIMEZONE", "America/Argentina/Buenos_Aires")
@@ -87,10 +89,28 @@ FTP_SYNC_HOUR = env_int("FTP_SYNC_HOUR", 6)
 FTP_SYNC_EVERY_HOURS = env_int("FTP_SYNC_EVERY_HOURS", 4)
 
 
+def es_aprobador(user_id: int) -> bool:
+    """Jefe de Vendedores (APPROVER_TELEGRAM_IDS) o Administración (ADMIN_TELEGRAM_IDS)."""
+    return user_id in APPROVER_IDS or user_id in ADMIN_IDS
+
+
+def destinatarios_aprobacion() -> list[int]:
+    """Quién recibe las solicitudes de acceso con botones Aprobar/Rechazar."""
+    if APPROVER_IDS:
+        return APPROVER_IDS.copy()
+    return ADMIN_IDS.copy()
+
+
 def usuario_autorizado(user_id: int) -> bool:
-    """Admins siempre entran. Si hay allowlist, el resto debe estar en ella."""
-    if user_id in ADMIN_IDS:
+    """
+    Admins y Jefe de Vendedores siempre entran.
+    Si está en ALLOWED_TELEGRAM_IDS también entra.
+    Si REQUIRE_APPROVAL=false y ALLOWED_TELEGRAM_IDS está vacío, queda abierto.
+    """
+    if user_id in ADMIN_IDS or user_id in APPROVER_IDS:
         return True
-    if not ALLOWED_IDS:
+    if user_id in ALLOWED_IDS:
         return True
-    return user_id in ALLOWED_IDS
+    if not REQUIRE_APPROVAL and not ALLOWED_IDS:
+        return True
+    return False

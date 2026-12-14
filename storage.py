@@ -20,6 +20,7 @@ def _path_env(key: str, default: Path) -> Path:
 
 COMMENTS_FILE = str(_path_env("COMMENTS_FILE", ROOT / "data" / "comentarios.json"))
 ALERTS_FILE = str(_path_env("ALERTS_FILE", ROOT / "data" / "alertas.json"))
+USERS_FILE = str(_path_env("USERS_FILE", ROOT / "data" / "usuarios.json"))
 
 
 def _leer(path: str) -> list:
@@ -162,3 +163,104 @@ def marcar_oc_emitida(alerta_id: int) -> bool:
             _guardar(ALERTS_FILE, alertas)
             return True
     return False
+
+
+# ── Control de acceso de vendedores (aprobación en 1 clic) ───────────────────
+
+def obtener_usuario(user_id: int):
+    usuarios = _leer(USERS_FILE)
+    for u in usuarios:
+        if int(u.get("user_id", 0)) == int(user_id):
+            return u
+    return None
+
+
+def es_usuario_aprobado(user_id: int) -> bool:
+    u = obtener_usuario(user_id)
+    return bool(u and u.get("estado") == "aprobado")
+
+
+def registrar_solicitud_acceso(user_id: int, nombre: str, username: str = "") -> tuple:
+    """
+    Registra o actualiza una solicitud de acceso de un vendedor.
+    Retorna (registro, notificar_aprobador: bool).
+    Si ya estaba pendiente, no vuelve a spamear al jefe de vendedores.
+    """
+    usuarios = _leer(USERS_FILE)
+    ahora = datetime.now().isoformat()
+    uid = int(user_id)
+
+    for u in usuarios:
+        if int(u.get("user_id", 0)) == uid:
+            u["nombre"] = nombre or u.get("nombre", "")
+            u["username"] = username or u.get("username", "")
+            u["updated_at"] = ahora
+            estado_actual = u.get("estado", "pendiente")
+            if estado_actual == "aprobado":
+                _guardar(USERS_FILE, usuarios)
+                return u, False
+            if estado_actual == "pendiente":
+                _guardar(USERS_FILE, usuarios)
+                return u, False
+            # Si estaba revocado o rechazado, pasa a pendiente y vuelve a avisar
+            u["estado"] = "pendiente"
+            _guardar(USERS_FILE, usuarios)
+            return u, True
+
+    nuevo = {
+        "user_id": uid,
+        "nombre": nombre or str(uid),
+        "username": username or "",
+        "estado": "pendiente",
+        "decidido_por": "",
+        "created_at": ahora,
+        "updated_at": ahora,
+    }
+    usuarios.append(nuevo)
+    _guardar(USERS_FILE, usuarios)
+    return nuevo, True
+
+
+def _cambiar_estado_usuario(user_id: int, nuevo_estado: str, decidido_por: str = ""):
+    usuarios = _leer(USERS_FILE)
+    ahora = datetime.now().isoformat()
+    uid = int(user_id)
+    for u in usuarios:
+        if int(u.get("user_id", 0)) == uid:
+            u["estado"] = nuevo_estado
+            u["decidido_por"] = decidido_por
+            u["updated_at"] = ahora
+            _guardar(USERS_FILE, usuarios)
+            return u
+    # Si no existía en el archivo (ej. aprobado por ID directo), crearlo
+    nuevo = {
+        "user_id": uid,
+        "nombre": str(uid),
+        "username": "",
+        "estado": nuevo_estado,
+        "decidido_por": decidido_por,
+        "created_at": ahora,
+        "updated_at": ahora,
+    }
+    usuarios.append(nuevo)
+    _guardar(USERS_FILE, usuarios)
+    return nuevo
+
+
+def aprobar_usuario(user_id: int, aprobado_por: str = ""):
+    return _cambiar_estado_usuario(user_id, "aprobado", aprobado_por)
+
+
+def rechazar_usuario(user_id: int, rechazado_por: str = ""):
+    return _cambiar_estado_usuario(user_id, "rechazado", rechazado_por)
+
+
+def revocar_usuario(user_id: int, revocado_por: str = ""):
+    return _cambiar_estado_usuario(user_id, "revocado", revocado_por)
+
+
+def listar_usuarios(estado: str = "") -> list:
+    usuarios = _leer(USERS_FILE)
+    if estado:
+        return [u for u in usuarios if u.get("estado") == estado]
+    return usuarios
