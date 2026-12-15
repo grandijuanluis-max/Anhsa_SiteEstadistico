@@ -7,9 +7,10 @@ Descarga y subida de archivos al directorio remoto configurado en .env.
 import ftplib
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -33,11 +34,83 @@ FTP_PORT = int(_env("FTP_PORT", "21") or "21")
 FTP_USER = _env("FTP_USER")
 FTP_PASSWORD = _env("FTP_PASSWORD")
 FTP_REMOTE_DIR = _env("FTP_REMOTE_DIR", "/")
-FTP_DBI_NAME = _env("FTP_DBI_NAME", "COMPRAS_ESTADO")
-_dbi = Path(_env("DBI_PATH", str(ROOT / "COMPRAS_ESTADO.DBI")))
+FTP_DBI_NAME = _env("FTP_DBI_NAME", "ESTADO_COMPRAS")
+FTP_AUTO_LATEST = _env("FTP_AUTO_LATEST", "true").lower() in ("1", "true", "yes", "si", "sí")
+TIMEZONE = _env("GOOGLE_CALENDAR_TIMEZONE", "America/Argentina/Buenos_Aires")
+_dbi = Path(_env("DBI_PATH", str(ROOT / "ESTADO_COMPRAS.DBI")))
 DBI_PATH = _dbi if _dbi.is_absolute() else ROOT / _dbi
 
 logger = logging.getLogger("anhsa_ftp")
+_ultimo_detalle: str = ""
+
+
+def ultimo_detalle_descarga() -> str:
+    """Devuelve resumen legible del último archivo descargado (nombre y fecha FTP)."""
+    return _ultimo_detalle
+
+
+def _formatear_fecha_local(dt_utc: Optional[datetime]) -> str:
+    if not dt_utc:
+        return "fecha N/D"
+    try:
+        tz = ZoneInfo(TIMEZONE)
+        return dt_utc.astimezone(tz).strftime("%d/%m/%Y %H:%M")
+    except Exception:
+        return dt_utc.strftime("%d/%m/%Y %H:%M UTC")
+
+
+def _obtener_mdtm(ftp: ftplib.FTP, remoto: str) -> Optional[datetime]:
+    """Consulta la fecha de modificación UTC de un archivo remoto mediante MDTM."""
+    try:
+        resp = ftp.sendcmd(f"MDTM {remoto}")
+        parts = resp.strip().split()
+        if len(parts) >= 2 and parts[0] == "213":
+            ts = parts[1][:14]
+            return datetime.strptime(ts, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    except Exception as e:
+        logger.debug("MDTM no disponible para %s: %s", remoto, e)
+    return None
+
+
+def _elegir_dbi_remoto(ftp: ftplib.FTP, files: List[str]) -> Tuple[Optional[str], Optional[datetime]]:
+    """
+    Elige qué archivo .DBI descargar del directorio remoto.
+    Si FTP_AUTO_LATEST=true (por defecto), elige el .DBI de compras más reciente
+    según su fecha de modificación (MDTM) en el FTP.
+    """
+    dbis = [f for f in files if f.lower().endswith(".dbi")]
+    compras_dbis = [f for f in dbis if "compras" in f.lower()]
+    candidatos = compras_dbis or dbis
+
+    if not candidatos:
+        return None, None
+
+    remotos_lower: Dict[str, str] = {f.lower(): f for f in candidatos}
+    configurado = remotos_lower.get(f"{FTP_DBI_NAME}.dbi".lower())
+
+    if not FTP_AUTO_LATEST and configurado:
+        return configurado, _obtener_mdtm(ftp, configurado)
+
+    fechas: List[Tuple[datetime, int, str]] = []
+    for nombre in candidatos:
+        dt = _obtener_mdtm(ftp, nombre)
+        if dt is not None:
+            prioridad = 1 if (configurado and nombre == configurado) else 0
+            fechas.append((dt, prioridad, nombre))
+
+    if fechas:
+        fechas.sort(key=lambda x: (x[0], x[1], x[2].lower()))
+        dt_reciente, _, elegido = fechas[-1]
+        if len(fechas) > 1:
+            resumen = ", ".join(
+                f"{n} ({_formatear_fecha_local(d)})" for d, _, n in reversed(fechas)
+            )
+            logger.info("DBI candidatos en FTP: %s → elegido: %s", resumen, elegido)
+        return elegido, dt_reciente
+
+    if configurado:
+        return configurado, None
+    return sorted(candidatos)[0], None
 
 
 def conectar() -> ftplib.FTP:
@@ -69,18 +142,21 @@ def listar_remoto(ftp: Optional[ftplib.FTP] = None) -> List[str]:
 
 
 def test_conexion() -> Tuple[bool, str]:
-    """Prueba login y lista el directorio remoto."""
+    """Prueba login, lista el directorio remoto e informa el DBI más reciente."""
     try:
         ftp = conectar()
         pwd = ftp.pwd()
         files = ftp.nlst()
+        elegido, dt_remoto = _elegir_dbi_remoto(ftp, files)
         ftp.quit()
         compras = [f for f in files if "compras" in f.lower()]
         msg = (
             f"Conectado a {FTP_HOST}:{FTP_PORT} | dir={pwd} | "
             f"{len(files)} archivo(s)"
         )
-        if compras:
+        if elegido:
+            msg += f" | Más reciente: {elegido} ({_formatear_fecha_local(dt_remoto)})"
+        elif compras:
             msg += f" | DBI: {', '.join(compras)}"
         return True, msg
     except Exception as e:
@@ -120,45 +196,47 @@ def _subir_archivo(ftp: ftplib.FTP, local: Path, remoto: str) -> bool:
 
 
 def descargar_dbi() -> int:
-    """Descarga COMPRAS_ESTADO.DBI (+ .FPT) desde FTP."""
+    """Descarga el archivo .DBI (+ .FPT) más reciente desde FTP."""
+    global _ultimo_detalle
     logger.info("Conectando a %s:%s...", FTP_HOST, FTP_PORT)
     try:
         ftp = conectar()
-        base_local = DBI_PATH.parent / FTP_DBI_NAME
-        remotos = {f.lower(): f for f in ftp.nlst()}
+        files = ftp.nlst()
+        remotos = {f.lower(): f for f in files}
+        elegido_dbi, dt_remoto = _elegir_dbi_remoto(ftp, files)
+
+        if not elegido_dbi:
+            ftp.quit()
+            logger.error("No se encontró ningún archivo .DBI en %s.", FTP_REMOTE_DIR)
+            return 1
+
+        base_remoto = Path(elegido_dbi).stem
         descargados = 0
 
-        for ext in (".DBI", ".FPT"):
-            remoto_key = f"{FTP_DBI_NAME}{ext}".lower()
+        for ext, destino in (
+            (".DBI", DBI_PATH),
+            (".FPT", DBI_PATH.with_suffix(".FPT")),
+        ):
+            remoto_key = f"{base_remoto}{ext}".lower()
             if remoto_key not in remotos:
                 logger.warning("No está en FTP: %s", remoto_key)
                 continue
             remoto = remotos[remoto_key]
-            destino = base_local.with_suffix(ext)
             if _descargar_archivo(ftp, remoto, destino):
                 descargados += 1
 
         ftp.quit()
 
-        if descargados == 0:
+        if descargados == 0 or not DBI_PATH.exists():
             logger.error("No se descargó ningún archivo. Verificá ruta y nombres.")
             return 1
 
-        dbi_descargado = None
-        for ext in (".DBI", ".dbi"):
-            candidato = base_local.with_suffix(ext)
-            if candidato.exists():
-                dbi_descargado = candidato
-                break
-
-        if dbi_descargado and dbi_descargado.resolve() != DBI_PATH.resolve():
-            DBI_PATH.parent.mkdir(parents=True, exist_ok=True)
-            DBI_PATH.write_bytes(dbi_descargado.read_bytes())
-            logger.info("Copiado a DBI_PATH: %s", DBI_PATH)
-
+        fecha_txt = _formatear_fecha_local(dt_remoto)
+        _ultimo_detalle = f"{elegido_dbi} (FTP {fecha_txt})"
         logger.info(
-            "Descarga OK — %s (%d archivo(s))",
-            datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "Descarga OK — %s → %s (%d archivo(s))",
+            _ultimo_detalle,
+            DBI_PATH.name,
             descargados,
         )
         return 0

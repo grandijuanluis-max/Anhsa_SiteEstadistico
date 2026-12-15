@@ -16,8 +16,12 @@ services:
         value: "21"
       - key: FTP_REMOTE_DIR
         value: /Chatbot
+      - key: DBI_PATH
+        value: ESTADO_COMPRAS.DBI
       - key: FTP_DBI_NAME
-        value: COMPRAS_ESTADO
+        value: ESTADO_COMPRAS
+      - key: FTP_AUTO_LATEST
+        value: "true"
       - key: FTP_SYNC_HOUR
         value: "6"
       - key: FTP_SYNC_EVERY_HOURS

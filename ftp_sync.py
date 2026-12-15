@@ -14,16 +14,17 @@ if str(ROOT) not in sys.path:
 logger = logging.getLogger("anhsa_bot.ftp")
 
 try:
-    from ftp_client import descargar_dbi, test_conexion
+    from ftp_client import descargar_dbi, test_conexion, ultimo_detalle_descarga
 except ImportError as e:
     logger.error("No se pudo importar ftp_client: %s", e)
     descargar_dbi = None
     test_conexion = None
+    ultimo_detalle_descarga = None
 
 
 def sincronizar_dbi_desde_ftp() -> tuple:
     """
-    Descarga el DBI desde FTP.
+    Descarga el DBI más reciente desde FTP.
     Retorna (ok: bool, mensaje: str).
     """
     if descargar_dbi is None:
@@ -32,7 +33,8 @@ def sincronizar_dbi_desde_ftp() -> tuple:
     try:
         ok = descargar_dbi() == 0
         if ok:
-            return True, "DBI descargado desde FTP /Chatbot."
+            detalle = ultimo_detalle_descarga() if ultimo_detalle_descarga else ""
+            return True, detalle or "DBI descargado desde FTP /Chatbot."
         return False, "No se pudo descargar el DBI desde FTP."
     except Exception as e:
         logger.exception("Error sincronizando FTP")

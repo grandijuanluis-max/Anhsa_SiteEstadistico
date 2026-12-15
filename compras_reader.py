@@ -11,7 +11,7 @@ from unicodedata import normalize
 
 DBI_PATH = os.getenv("DBI_PATH", os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
-    "COMPRAS_ESTADO.DBI"
+    "ESTADO_COMPRAS.DBI"
 ))
 
 

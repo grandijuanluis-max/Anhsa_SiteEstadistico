@@ -374,7 +374,7 @@ def recargar_compras_desde_ftp() -> Tuple[bool, str]:
     _cache_compras = []
     compras = get_compras()
     if ftp_ok:
-        msg = f"FTP OK — {_cache_ts} — {len(compras):,} registros."
+        msg = f"FTP OK ({ftp_msg}) — {_cache_ts} — {len(compras):,} registros."
         _ultimo_ftp_estado = msg
         return True, msg
     if compras:
